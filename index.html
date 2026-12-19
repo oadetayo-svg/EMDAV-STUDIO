@@ -1032,7 +1032,7 @@ function chatsHTML(){
   if(!cs.length)return'<p class="meta">No chats yet. '+(s.role==='admin'?'Tap "I\'ll attend to this" on a booking to start one.':'When an admin starts attending to your booking, the chat appears here.')+'</p>';
   return cs.map(({b,last,un})=>{
     const who=s.role==='admin'?b.name:(b.handlerName||'An admin'),
-      prev=last?((last.uid===s.uid?'You: ':'')+(last.text||(last.att?'📎 '+(last.att.name||'Attachment'):''))):'No messages yet',
+      prev=last?((last.uid===s.uid?TICK[status(last,b,s)]+' ':'')+(last.text||(last.att?'📎 '+(last.att.name||'Attachment'):''))):'No messages yet',
       ro=s.role==='admin'&&b.handlerUid!==s.uid?' · '+esc(b.handlerName||'Another admin'):'';
     return `<button type="button" class="glass pad chat-row${un?' un':''}" data-chat="${esc(b.id)}"><div><span class="t"><strong>${esc(who)}${ro}</strong><span class="meta">${last?esc(ago(last.createdAt)):''}</span></span><span class="meta">${esc(b.service)} · Ref ${esc(b.ref)}</span><span class="p">${esc(prev)}</span></div>${un?'<span class="ud" aria-label="Unread"></span>':''}</button>`}).join('')}
 E.chatsHTML=chatsHTML;
@@ -1051,6 +1051,7 @@ function status(m,b,s){
   if(pr&&Date.now()-pr.at<100000)return'Delivered';
   return'Sent'}
 const TICK={Sending:'…',Sent:'✓',Delivered:'✓✓',Seen:'✓✓'};
+const seenAt=(b,s)=>{const r=all('messages')['rd-'+b.id+'-'+(s.role==='admin'?b.uid:b.handlerUid)];return r?clock(r.at):''};
 let ackBusy=0,lastBeat=0;
 function ackRead(){
   const s=S.session,b=all('bookings')[cur];if(!s||!b)return;
@@ -1069,7 +1070,7 @@ function msgHTML(m,s,b){
     const src=m.att.kind==='image'?imgSrc(m.att.data):'';
     a=src?`<img class="pic" data-zoom src="${esc(src)}" alt="Picture ${esc(m.att.name||'')}. Tap to view full picture" loading="lazy">`
       :`<button type="button" class="chat-file" data-dl="${esc(m.id)}">📎 <span>${esc(m.att.name||'File')}</span><small>${esc(sz(m.att.size||0))}</small></button>`}
-  return `<div class="msg${mine?' me':''}">${mine?'':'<strong>'+esc(name)+(m.role==='admin'&&m.brand?' · '+esc(m.brand):'')+'</strong>'}${a}${m.text?'<p>'+esc(m.text)+'</p>':''}<span class="mt"><span>${esc(clock(m.createdAt))}</span>${mine?(()=>{const t=status(m,b,s);return `<span class="tk${t==='Seen'?' seen':''}">${TICK[t]} ${t}</span>`})():''}</span></div>`}
+  return `<div class="msg${mine?' me':''}">${mine?'':'<strong>'+esc(name)+(m.role==='admin'&&m.brand?' · '+esc(m.brand):'')+'</strong>'}${a}${m.text?'<p>'+esc(m.text)+'</p>':''}<span class="mt"><span>${esc(clock(m.createdAt))}</span>${mine?(()=>{const t=status(m,b,s);return `<span class="tk${t==='Seen'?' seen':''}">${TICK[t]} ${t}${t==='Seen'?' '+esc(seenAt(b,s)):''}</span>`})():''}</span></div>`}
 
 function render(force){
   if(!cur||!d.open)return;markRead(cur);ackRead();
