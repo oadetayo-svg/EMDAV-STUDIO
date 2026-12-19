@@ -280,6 +280,7 @@ html[data-theme=light] .act[aria-expanded=true]{color:var(--or3)}
   <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>Home</a>
   <a href="#services" data-tab="services"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>Services</a>
   <a href="#feed" data-tab="feed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4V16A1.5 1.5 0 0 1 4 14.5z"/></svg>Feed</a>
+  <a href="#chats" data-tab="chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-10.9 6.7L4 20l1.4-4.2A7.5 7.5 0 1 1 20 12z"/><path d="M9 11.5h6M9 14.5h3.5"/></svg>Chats<i class="cdot" id="chat-dot" hidden></i></a>
   <a href="#book" data-tab="book"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg>Book</a>
   <a href="#signin" data-tab="acct" id="tab-acct"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span id="tab-acct-l">Sign in</span></a>
 </nav>
@@ -562,6 +563,7 @@ function fillProfile(){
 function refresh(){
   setRegion($('#homeFeed'),feedHTML(3,true));setRegion($('#feedList'),feedHTML(60,false));
   setRegion($('#myBookings'),myBookingsHTML());setRegion($('#admBookings'),admBookingsHTML());
+  const cl=$('#chatList');if(cl)setRegion(cl,window.EMDAV&&EMDAV.chatsHTML?EMDAV.chatsHTML():'');
   const st=$('#stats');if(st)setRegion(st,statsHTML());fillProfile();updateAcct();bookingAlerts()}
 function bookingAlerts(){
   const s=S.session;if(!s||s.role!=='admin'){S.seenBk=null;return}
@@ -584,11 +586,13 @@ function updateAcct(){
   const a=$('#tab-acct');a.href=!s?'#signin':(s.role==='admin'?'#dashboard':'#profile');const n=s&&s.role==='admin'?openBk():0;$('#tab-acct-l').textContent=!s?'Sign in':(s.role==='admin'?'Admin'+(n?' ('+n+')':''):'Profile')}
 function updateNav(){const g={signin:'acct',profile:'acct',dashboard:'acct'}[S.route]||S.route;
   document.querySelectorAll('.dock a').forEach(a=>{a.dataset.tab===g?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')})}
-const ROUTES=['home','services','feed','book','signin','profile','dashboard'];
+VIEWS.chats=()=>`<section class="sec" style="padding-top:24px"><h2>Chats</h2><p class="meta">Conversations with the admin attending to each booking.</p><div id="chatList" class="stack" style="margin-top:14px"></div></section>`;
+const ROUTES=['home','services','feed','chats','book','signin','profile','dashboard'];
 function route(){
   const want=(location.hash||'#home').slice(1);let r=ROUTES.includes(want)?want:'home';
   const s=S.session;
-  if(r==='profile'&&!s){S.after='profile';r='signin'}
+  if(r==='chats'&&!s){S.after='chats';r='signin'}
+  else if(r==='profile'&&!s){S.after='profile';r='signin'}
   else if(r==='profile'&&s.role==='admin')r='dashboard';
   else if(r==='dashboard'&&(!s||s.role!=='admin'))r=s?'profile':'signin';
   else if(r==='signin'&&s)r=s.role==='admin'?'dashboard':'profile';
@@ -840,7 +844,7 @@ function connect(){
 
 loadLocal();applyTheme(document.documentElement.dataset.theme==='light'?'light':'dark',false);route();connect();updInstall();
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
-window.EMDAV={S,$,esc,all,list,put,toast,imgSrc,storeImage,ago,me};
+window.EMDAV={S,$,esc,all,list,put,toast,imgSrc,storeImage,ago,me,refresh};
 })();
 </script>
 <script src="chat.js"></script>
