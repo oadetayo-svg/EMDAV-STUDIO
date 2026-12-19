@@ -141,6 +141,14 @@ input:disabled,input[readonly]{opacity:.62}
   background:linear-gradient(150deg,rgba(18,80,59,.66),rgba(7,42,32,.7));border:1px solid rgba(243,234,211,.22);
   -webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 18px 40px -12px rgba(0,0,0,.7)}
+.pic[data-zoom]{cursor:zoom-in}
+dialog.viewer{border:0;padding:0;background:#000;color:#fff;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh}
+dialog.viewer[open]{display:flex;flex-direction:column}
+dialog.viewer::backdrop{background:#000}
+.vbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px}
+.vbox{flex:1;overflow:auto;display:grid;place-items:center;touch-action:pan-x pan-y pinch-zoom;-webkit-overflow-scrolling:touch}
+#v-img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+#v-img.full{max-width:none;max-height:none;cursor:zoom-out}
 .dock a{flex:1;display:grid;justify-items:center;gap:2px;padding:8px 2px;border-radius:999px;color:var(--muted);text-decoration:none;font-size:.68rem;font-weight:600;min-width:0}
 .dock svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dock a[aria-current=page]{color:var(--ink);background:linear-gradient(160deg,var(--or2),var(--or));box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 6px 16px -6px rgba(255,122,26,.85)}
@@ -285,6 +293,7 @@ html[data-theme=light] .act[aria-expanded=true]{color:var(--or3)}
   <a href="#signin" data-tab="acct" id="tab-acct"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span id="tab-acct-l">Sign in</span></a>
 </nav>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="viewer" id="viewer" aria-label="Picture viewer"><div class="vbar"><a class="btn btn-sm" id="v-open" target="_blank" rel="noopener">Open original</a><button class="icon-btn" type="button" data-v-close aria-label="Close picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="vbox"><img id="v-img" alt=""></div></dialog>
 <dialog class="inst" id="inst"><form method="dialog"><h3>Install EMDAV Studio</h3><div id="inst-body"></div><button class="btn btn-or btn-sm">Done</button></form></dialog>
 
 <script type="text/plain" id="gs-code">
@@ -602,7 +611,7 @@ function postHTML(p,compact,E){
   const acts=`<div class="acts"><button class="act" type="button" data-like="${id}" aria-pressed="${liked}" aria-label="${liked?'Unlike':'Like'} (${lk.length})">${IC.heart}<span>${lk.length}</span></button><button class="act" type="button" data-cm="${id}" aria-expanded="${open}" aria-label="Comments (${cm.length})">${IC.chat}<span>${cm.length}</span></button><button class="act" type="button" data-share="${id}" style="margin-left:auto">${IC.share}Share</button></div>`;
   const box=open?`<div class="cm">${cm.map(commentHTML).join('')}${s?`<form class="cm-form" data-cm-form="${id}" novalidate><label class="sr" for="cmi-${id}">Add a comment</label><input id="cmi-${id}" maxlength="500" autocomplete="off" placeholder="Write a comment"><button class="btn btn-or btn-sm" type="submit">Send</button></form>`:'<div><a class="btn btn-sm" href="#signin" data-after="feed">Sign in to comment</a></div>'}</div>`:'';
   return `<article class="glass post"><header>${avatar(name,imgSrc(pr.photo))}<div class="who"><strong>${esc(name)}</strong><span>${brand?'<b class="brand-pill">'+esc(brand)+'</b> · ':''}${esc(ago(p.createdAt))}</span></div>${mine?`<button class="icon-btn" data-del-post="${esc(p.id)}" aria-label="Delete post">${TRASH}</button>`:''}</header>
-  ${p.text?`<p class="ptext${compact?' clamp':''}">${esc(p.text)}</p>`:''}${src?`<img class="pic" src="${esc(src)}" alt="Picture shared by ${esc(name)}" loading="lazy">`:''}${loc?'<p class="note">On this device only</p>':''}${acts}${box}</article>`}
+  ${p.text?`<p class="ptext${compact?' clamp':''}">${esc(p.text)}</p>`:''}${src?`<img class="pic" data-zoom tabindex="0" role="button" src="${esc(src)}" alt="Picture shared by ${esc(name)}. Tap to view full picture" loading="lazy">`:''}${loc?'<p class="note">On this device only</p>':''}${acts}${box}</article>`}
 function feedHTML(n,compact){
   const ps=list('posts').sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,n),E=engage();
   if(!ps.length)return `<div class="glass pad empty"><h3>No updates yet</h3><p>When the team posts a picture or an announcement, it appears here.</p></div>`;
@@ -842,8 +851,13 @@ async function install(){
   $('#inst').showModal()}
 
 /* ---------- events ---------- */
+document.addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t.matches&&t.matches('img[data-zoom]')){e.preventDefault();t.click()}});
 document.addEventListener('click',e=>{
   const c=x=>e.target.closest(x);let t;
+  if((t=c('[data-v-close]'))){$('#viewer').close();return}
+  if((t=c('img[data-zoom]'))){const v=$('#viewer'),i=$('#v-img'),s=t.currentSrc||t.src;i.className='';i.src=s;i.alt=t.alt||'';$('#v-open').href=s;v.showModal();return}
+  if(e.target.id==='v-img'){e.target.classList.toggle('full');return}
+  if(e.target.id==='viewer'){e.target.close();return}
   if((t=c('[data-after]')))S.after=t.dataset.after;
   if((t=c('[data-copy-gs]'))){const v=($('#gs-code')||{}).textContent||'';try{navigator.clipboard.writeText(v).then(()=>toast('Script copied. Paste it into Apps Script.'),()=>toast('Could not copy. Try another browser.'))}catch(x){toast('Could not copy. Try another browser.')}return}
   if((t=c('[data-book]'))){S.pre=t.dataset.book||null;if(!S.session)S.after='book';go('book');return}
@@ -1026,7 +1040,7 @@ function msgHTML(m,s){
   const mine=m.uid===s.uid,pr=all('profiles')[m.uid]||{},name=pr.name||m.name||'Guest';let a='';
   if(m.att){
     const src=m.att.kind==='image'?imgSrc(m.att.data):'';
-    a=src?`<img class="pic" src="${esc(src)}" alt="Picture ${esc(m.att.name||'')}" data-dl="${esc(m.id)}" loading="lazy">`
+    a=src?`<img class="pic" data-zoom src="${esc(src)}" alt="Picture ${esc(m.att.name||'')}. Tap to view full picture" loading="lazy">`
       :`<button type="button" class="chat-file" data-dl="${esc(m.id)}">📎 <span>${esc(m.att.name||'File')}</span><small>${esc(sz(m.att.size||0))}</small></button>`}
   return `<div class="msg${mine?' me':''}">${mine?'':'<strong>'+esc(name)+(m.role==='admin'&&m.brand?' · '+esc(m.brand):'')+'</strong>'}${a}${m.text?'<p>'+esc(m.text)+'</p>':''}<span>${esc(ago(m.createdAt))}</span></div>`}
 
