@@ -847,6 +847,196 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.s
 window.EMDAV={S,$,esc,all,list,put,toast,imgSrc,storeImage,ago,me,refresh};
 })();
 </script>
-<script src="chat.js"></script>
+<script>
+/* EMDAV Studio: booking chat (customer <-> attending admin) with pictures and files.
+   Loaded by index.html after the main script. Needs window.EMDAV (see the edits list). */
+(()=>{
+'use strict';
+const E=window.EMDAV;if(!E)return;
+const {S,$,esc,all,list,put,toast,imgSrc,storeImage,ago}=E;
+const MAXF=250000; /* max size for non-image files, in bytes */
+const sz=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
+const hand=b=>b.handlerUid?{uid:b.handlerUid,name:b.handlerName||'An admin'}:null;
+
+/* ---- styles ---- */
+const st=document.createElement('style');
+st.textContent=`
+dialog.chat{padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--g900);color:var(--cream);width:min(560px,calc(100% - 20px));height:720px;max-height:calc(100dvh - 20px)}
+dialog.chat[open]{display:flex;flex-direction:column}
+dialog.chat::backdrop{background:rgba(0,0,0,.6)}
+.chat-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.chat-h h3{font-size:1.1rem}
+.chat-msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:14px 16px;overscroll-behavior:contain}
+.msg{max-width:82%;align-self:flex-start;background:rgba(127,127,127,.18);border-radius:18px 18px 18px 6px;padding:8px 12px;display:grid;gap:4px;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:linear-gradient(150deg,var(--or2),var(--or));color:var(--ink);border-radius:18px 18px 6px 18px}
+.msg strong{font-size:.78rem;color:var(--or2)}
+.msg p{white-space:pre-wrap}
+.msg>span{font-size:.7rem;opacity:.7}
+.msg .pic{max-height:260px;border-radius:12px;cursor:pointer}
+.chat-file{display:flex;gap:8px;align-items:center;text-align:left;border:1px solid rgba(127,127,127,.4);background:rgba(127,127,127,.12);color:inherit;border-radius:12px;padding:8px 10px;font:600 .88rem var(--body);cursor:pointer}
+.chat-file small{opacity:.7;margin-left:auto;white-space:nowrap}
+.chat-prev{padding:8px 16px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);font-size:.85rem}
+.chat-prev img{width:48px;height:48px;object-fit:cover;border-radius:10px}
+.chat-prev span{flex:1;min-width:0;overflow-wrap:anywhere}
+.chat-form{display:flex;gap:8px;align-items:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+.chat-form input:not(.sr){flex:1}
+#chat-ro{margin:8px 16px 14px}
+html[data-theme=light] dialog.chat{background:#fffaf0}
+.dock a{position:relative}
+.cdot{position:absolute;top:2px;right:calc(50% - 22px);min-width:17px;height:17px;border-radius:9px;background:#e0382b;color:#fff;font:700 .64rem/17px var(--body);text-align:center;padding:0 4px;font-style:normal}
+.chat-row{display:flex;gap:12px;align-items:center;width:100%;text-align:left;color:var(--cream);font:inherit;cursor:pointer}
+.chat-row>div{flex:1;min-width:0;display:grid;gap:2px}
+.chat-row .t{display:flex;gap:8px;justify-content:space-between;align-items:baseline}
+.chat-row .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:.88rem}
+.chat-row.un .p{color:var(--cream);font-weight:700}
+.chat-row .ud{width:11px;height:11px;border-radius:50%;background:var(--or);flex:none}
+html[data-theme=light] .msg strong{color:var(--or3)}
+`;
+document.head.appendChild(st);
+
+/* ---- dialog ---- */
+const d=document.createElement('dialog');d.className='chat';d.id='chat';d.setAttribute('aria-labelledby','chat-title');
+d.innerHTML=`<div class="chat-h"><div style="min-width:0"><h3 id="chat-title"></h3><p class="meta" id="chat-sub"></p></div>
+<button class="icon-btn" type="button" data-chat-close aria-label="Close chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div id="chat-msgs" class="chat-msgs" role="log" aria-live="polite"></div>
+<p class="attend wait" id="chat-ro" hidden></p>
+<div id="chat-prev" class="chat-prev" hidden></div>
+<form id="chat-form" class="chat-form" novalidate>
+<label class="icon-btn" for="chat-file" aria-label="Attach a picture or file" style="margin-left:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg></label>
+<input class="sr" id="chat-file" type="file">
+<label class="sr" for="chat-text">Message</label><input id="chat-text" maxlength="1000" autocomplete="off" placeholder="Write a message">
+<button class="btn btn-or btn-sm" type="submit">Send</button></form>`;
+document.body.appendChild(d);
+
+let cur=null,att=null,timer=0;
+const RK='emdav.chatread.v1';
+const rd=()=>{try{return JSON.parse(localStorage.getItem(RK)||'{}')}catch(e){return{}}};
+const markRead=id=>{try{const r=rd();r[id]=Date.now();localStorage.setItem(RK,JSON.stringify(r))}catch(e){}};
+function chats(){
+  const s=S.session;if(!s)return[];
+  const ms=list('messages'),r=rd();
+  return list('bookings').filter(b=>b.handlerUid&&(s.role==='admin'||b.uid===s.uid)).map(b=>{
+    const m=ms.filter(x=>x.bookingId===b.id).sort((x,y)=>(x.createdAt||0)-(y.createdAt||0)),last=m[m.length-1];
+    const un=!!(last&&last.uid!==s.uid&&(last.createdAt||0)>(r[b.id]||0));
+    return{b,last,un,t:last?last.createdAt:(b.createdAt||0)}}).sort((x,y)=>(y.un-x.un)||(y.t-x.t))}
+function chatsHTML(){
+  const s=S.session;if(!s)return'';
+  const cs=chats();
+  if(!cs.length)return'<p class="meta">No chats yet. '+(s.role==='admin'?'Tap "I\'ll attend to this" on a booking to start one.':'When an admin starts attending to your booking, the chat appears here.')+'</p>';
+  return cs.map(({b,last,un})=>{
+    const who=s.role==='admin'?b.name:(b.handlerName||'An admin'),
+      prev=last?((last.uid===s.uid?'You: ':'')+(last.text||(last.att?'📎 '+(last.att.name||'Attachment'):''))):'No messages yet',
+      ro=s.role==='admin'&&b.handlerUid!==s.uid?' · '+esc(b.handlerName||'Another admin'):'';
+    return `<button type="button" class="glass pad chat-row${un?' un':''}" data-chat="${esc(b.id)}"><div><span class="t"><strong>${esc(who)}${ro}</strong><span class="meta">${last?esc(ago(last.createdAt)):''}</span></span><span class="meta">${esc(b.service)} · Ref ${esc(b.ref)}</span><span class="p">${esc(prev)}</span></div>${un?'<span class="ud" aria-label="Unread"></span>':''}</button>`}).join('')}
+E.chatsHTML=chatsHTML;
+function dot(){const n=chats().filter(x=>x.un).length,el=document.getElementById('chat-dot');if(!el)return;el.hidden=!n;el.textContent=n>9?'9+':n}
+
+function access(b){const s=S.session;if(!s||!b)return null;
+  if(s.role==='admin')return{write:b.handlerUid===s.uid};
+  return(b.uid===s.uid&&b.handlerUid)?{write:true}:null}
+
+function msgHTML(m,s){
+  const mine=m.uid===s.uid,pr=all('profiles')[m.uid]||{},name=pr.name||m.name||'Guest';let a='';
+  if(m.att){
+    const src=m.att.kind==='image'?imgSrc(m.att.data):'';
+    a=src?`<img class="pic" src="${esc(src)}" alt="Picture ${esc(m.att.name||'')}" data-dl="${esc(m.id)}" loading="lazy">`
+      :`<button type="button" class="chat-file" data-dl="${esc(m.id)}">📎 <span>${esc(m.att.name||'File')}</span><small>${esc(sz(m.att.size||0))}</small></button>`}
+  return `<div class="msg${mine?' me':''}">${mine?'':'<strong>'+esc(name)+(m.role==='admin'&&m.brand?' · '+esc(m.brand):'')+'</strong>'}${a}${m.text?'<p>'+esc(m.text)+'</p>':''}<span>${esc(ago(m.createdAt))}</span></div>`}
+
+function render(force){
+  if(!cur||!d.open)return;markRead(cur);
+  const b=all('bookings')[cur],a=access(b),s=S.session;
+  if(!a){d.close();toast('This chat is no longer available');return}
+  const h=hand(b),admin=s.role==='admin';
+  $('#chat-title').textContent=b.service;
+  $('#chat-sub').textContent=(admin?b.name:(h?h.name:''))+' · Ref '+b.ref;
+  const ms=list('messages').filter(m=>m.bookingId===cur).sort((x,y)=>(x.createdAt||0)-(y.createdAt||0));
+  const html=ms.length?ms.map(m=>msgHTML(m,s)).join(''):'<p class="meta" style="text-align:center;margin:auto">No messages yet. Say hello.</p>';
+  const box=$('#chat-msgs');
+  if(force||box._h!==html){
+    const near=force||box.scrollHeight-box.scrollTop-box.clientHeight<90,top=box.scrollTop;
+    box.innerHTML=html;box._h=html;box.scrollTop=near?box.scrollHeight:top}
+  $('#chat-form').hidden=!a.write;
+  const ro=$('#chat-ro');ro.hidden=a.write;
+  if(!a.write)ro.textContent=(h?h.name+' is attending to this booking. ':'')+'Use Take over on the bookings list if you need to reply.'}
+
+function open(id){
+  const b=all('bookings')[id];if(!access(b))return;
+  cur=id;att=null;clearPrev();$('#chat-text').value='';markRead(id);
+  d.showModal();render(true);let n=0;
+  timer=setInterval(()=>{if(++n%2===0&&S.db&&S.db.pull)S.db.pull();render(false)},1500)}
+d.addEventListener('close',()=>{clearInterval(timer);if(cur)markRead(cur);cur=null;att=null;dot();E.refresh&&E.refresh()});
+
+/* ---- attachments ---- */
+function clearPrev(){const p=$('#chat-prev');p.hidden=true;p.innerHTML=''}
+function showPrev(){
+  const p=$('#chat-prev');p.hidden=false;
+  const th=att.kind==='image'&&imgSrc(att.data)?`<img src="${esc(imgSrc(att.data))}" alt="">`:'📎';
+  p.innerHTML=th+`<span>${esc(att.name)} · ${esc(sz(att.size||0))}</span><button type="button" class="icon-btn" data-chat-rm aria-label="Remove attachment" style="margin-left:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`}
+async function pick(f){
+  if(!f)return;
+  try{
+    if(f.type&&f.type.startsWith('image/')){
+      const v=await storeImage(f,'post');
+      att={kind:'image',name:(f.name||'picture').replace(/\.[^.]+$/,'')+'.jpg',size:f.size,data:v}}
+    else{
+      if(f.size>MAXF){toast('Files must be under '+sz(MAXF)+'. Send bigger files on WhatsApp.');return}
+      const v=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)});
+      att={kind:'file',name:f.name||'file',size:f.size,data:v}}
+    showPrev()}
+  catch(e){att=null;clearPrev();toast('That could not be attached. Try a smaller one.')}}
+async function dl(id){
+  const m=all('messages')[id],v=m&&m.att&&m.att.data;if(typeof v!=='string')return;
+  try{
+    if(v.startsWith('asset:')){const s=imgSrc(v);if(s)window.open(s,'_blank');return}
+    if(!/^data:[\w.+\/-]*;base64,[A-Za-z0-9+\/=]+$/.test(v))return;
+    const b=await(await fetch(v)).blob(),u=URL.createObjectURL(b),a=document.createElement('a');
+    a.href=u;a.download=m.att.name||'file';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+  catch(e){toast('Could not open that file.')}}
+
+/* ---- sending ---- */
+async function send(e){
+  e.preventDefault();const s=S.session,b=all('bookings')[cur],a=access(b);
+  if(!s||!a||!a.write)return;
+  const inp=$('#chat-text'),text=inp.value.trim();if(!text&&!att)return;
+  const p=E.me(),id='m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const msg={id,bookingId:cur,uid:s.uid,role:s.role,name:p.name||s.name,brand:p.brand||'',text:text.slice(0,1000),createdAt:Date.now()};
+  if(att)msg.att=att;
+  inp.value='';att=null;clearPrev();
+  const r=await put('messages',id,msg);
+  if(r!=='shared')toast('Saved on this device. It will send when you are connected.');
+  render(true)}
+
+/* ---- events ---- */
+document.addEventListener('click',e=>{let t;
+  if((t=e.target.closest('[data-chat]'))){open(t.dataset.chat);return}
+  if(e.target.closest('[data-chat-close]')){d.close();return}
+  if((t=e.target.closest('[data-dl]'))){dl(t.dataset.dl);return}
+  if(e.target.closest('[data-chat-rm]')){att=null;clearPrev();$('#chat-file').value=''}});
+$('#chat-form').addEventListener('submit',send);
+$('#chat-file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';pick(f)});
+
+/* ---- chats tab: unread dot + list ---- */
+setInterval(()=>{dot();if(E.S.route==='chats'&&!d.open&&E.refresh)E.refresh()},2500);
+E.refresh&&E.refresh();dot();
+
+/* ---- new-message alerts ---- */
+let seen=null,who=null;
+setInterval(()=>{
+  const s=S.session;if(!s){seen=null;who=null;return}
+  if(who!==s.uid){who=s.uid;seen=null}
+  if(S.db&&!S.got.messages)return;
+  const ms=all('messages'),ids=Object.keys(ms);
+  if(!seen){seen=new Set(ids);return}
+  ids.forEach(id=>{
+    if(seen.has(id))return;seen.add(id);
+    const m=ms[id],b=m&&all('bookings')[m.bookingId];
+    if(!m||!b||m.uid===s.uid||!access(b))return;
+    if(s.role==='admin'&&b.handlerUid!==s.uid)return;
+    if(cur===b.id&&d.open)return;
+    toast('New message: '+b.service);
+    try{if('Notification' in window&&Notification.permission==='granted')new Notification('EMDAV chat',{body:b.service})}catch(x){}})},3000);
+})();
+</script>
 
 </body></html>
