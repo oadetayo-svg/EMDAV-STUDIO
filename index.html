@@ -788,7 +788,7 @@ window.addEventListener('hashchange',route);
 
 
 /* ---------- shared sync (Google Sheet) + outbox ---------- */
-const SHEET_URL='';/* Paste your Apps Script Web app URL (ends in /exec). See SETUP.md */
+const SHEET_URL='https://script.google.com/macros/s/AKfycby-7IHzPiBKP0Gzvi5y5veLqvpdgMqdg35OZwiuDhnaIZ1HLerMEPsF-NINU29k0f47Zw/exec';/* Paste your Apps Script Web app URL (ends in /exec). See SETUP.md */
 function sheetDb(){
   const post=async b=>{const r=await fetch(SHEET_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(b)});const j=await r.json();if(!j.ok)throw new Error('sync')};
   const subs={};let started=false,busy=false;
