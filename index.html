@@ -990,6 +990,12 @@ html[data-theme=light] dialog.chat{background:#fffaf0}
 .chat-row .t{display:flex;gap:8px;justify-content:space-between;align-items:baseline}
 .chat-row .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:.88rem}
 .chat-row.un .p{color:var(--cream);font-weight:700}
+.dsep{align-self:center;margin:8px 0 2px}
+.dsep span{display:inline-block;font-size:.72rem;font-weight:700;padding:3px 12px;border-radius:999px;background:rgba(127,127,127,.22)}
+.msg>span.mt{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.mt .tk{font-weight:600;white-space:nowrap}
+.mt .tk.seen{font-weight:800;color:#0a49b8}
+html[data-theme=dark] .msg:not(.me) .mt{justify-content:flex-start}
 .chat-row .ud{width:11px;height:11px;border-radius:50%;background:var(--or);flex:none}
 html[data-theme=light] .msg strong{color:var(--or3)}
 `;
@@ -1036,23 +1042,44 @@ function access(b){const s=S.session;if(!s||!b)return null;
   if(s.role==='admin')return{write:b.handlerUid===s.uid};
   return(b.uid===s.uid&&b.handlerUid)?{write:true}:null}
 
-function msgHTML(m,s){
+const clock=t=>t?new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+const dayLbl=t=>{const a=new Date(t),k=x=>x.toDateString();return k(a)===k(new Date())?'Today':k(a)===k(new Date(Date.now()-864e5))?'Yesterday':a.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'})};
+function status(m,b,s){
+  if(S.local.messages&&S.local.messages[m.id]&&!(S.remote.messages||{})[m.id])return'Sending';
+  const peer=s.role==='admin'?b.uid:b.handlerUid,M=all('messages'),rd=M['rd-'+b.id+'-'+peer],pr=M['pr-'+peer];
+  if(rd&&rd.at>=m.createdAt)return'Seen';
+  if(pr&&Date.now()-pr.at<100000)return'Delivered';
+  return'Sent'}
+const TICK={Sending:'…',Sent:'✓',Delivered:'✓✓',Seen:'✓✓'};
+let ackBusy=0,lastBeat=0;
+function ackRead(){
+  const s=S.session,b=all('bookings')[cur];if(!s||!b)return;
+  const inc=list('messages').filter(m=>m.bookingId===cur&&m.uid!==s.uid);if(!inc.length)return;
+  const last=Math.max(...inc.map(m=>m.createdAt||0)),id='rd-'+cur+'-'+s.uid,have=all('messages')[id];
+  if((have&&have.at>=last)||ackBusy===last)return;ackBusy=last;
+  put('messages',id,{id,type:'read',bk:cur,uid:s.uid,at:Date.now()})}
+function beat(force){
+  const s=S.session;if(!s||document.hidden)return;
+  if(!force&&Date.now()-lastBeat<40000)return;if(!chats().length)return;lastBeat=Date.now();
+  put('messages','pr-'+s.uid,{id:'pr-'+s.uid,type:'presence',uid:s.uid,at:Date.now()})}
+setInterval(()=>beat(false),15000);document.addEventListener('visibilitychange',()=>beat(true));
+function msgHTML(m,s,b){
   const mine=m.uid===s.uid,pr=all('profiles')[m.uid]||{},name=pr.name||m.name||'Guest';let a='';
   if(m.att){
     const src=m.att.kind==='image'?imgSrc(m.att.data):'';
     a=src?`<img class="pic" data-zoom src="${esc(src)}" alt="Picture ${esc(m.att.name||'')}. Tap to view full picture" loading="lazy">`
       :`<button type="button" class="chat-file" data-dl="${esc(m.id)}">📎 <span>${esc(m.att.name||'File')}</span><small>${esc(sz(m.att.size||0))}</small></button>`}
-  return `<div class="msg${mine?' me':''}">${mine?'':'<strong>'+esc(name)+(m.role==='admin'&&m.brand?' · '+esc(m.brand):'')+'</strong>'}${a}${m.text?'<p>'+esc(m.text)+'</p>':''}<span>${esc(ago(m.createdAt))}</span></div>`}
+  return `<div class="msg${mine?' me':''}">${mine?'':'<strong>'+esc(name)+(m.role==='admin'&&m.brand?' · '+esc(m.brand):'')+'</strong>'}${a}${m.text?'<p>'+esc(m.text)+'</p>':''}<span class="mt"><span>${esc(clock(m.createdAt))}</span>${mine?(()=>{const t=status(m,b,s);return `<span class="tk${t==='Seen'?' seen':''}">${TICK[t]} ${t}</span>`})():''}</span></div>`}
 
 function render(force){
-  if(!cur||!d.open)return;markRead(cur);
+  if(!cur||!d.open)return;markRead(cur);ackRead();
   const b=all('bookings')[cur],a=access(b),s=S.session;
   if(!a){d.close();toast('This chat is no longer available');return}
   const h=hand(b),admin=s.role==='admin';
   $('#chat-title').textContent=b.service;
   $('#chat-sub').textContent=(admin?b.name:(h?h.name:''))+' · Ref '+b.ref;
   const ms=list('messages').filter(m=>m.bookingId===cur).sort((x,y)=>(x.createdAt||0)-(y.createdAt||0));
-  const html=ms.length?ms.map(m=>msgHTML(m,s)).join(''):'<p class="meta" style="text-align:center;margin:auto">No messages yet. Say hello.</p>';
+  let ld='';const html=ms.length?ms.map(m=>{const k=new Date(m.createdAt||0).toDateString(),dv=k!==ld?'<div class="dsep"><span>'+esc(dayLbl(m.createdAt||0))+'</span></div>':'';ld=k;return dv+msgHTML(m,s,b)}).join(''):'<p class="meta" style="text-align:center;margin:auto">No messages yet. Say hello.</p>';
   const box=$('#chat-msgs');
   if(force||box._h!==html){
     const near=force||box.scrollHeight-box.scrollTop-box.clientHeight<90,top=box.scrollTop;
@@ -1063,7 +1090,7 @@ function render(force){
 
 function open(id){
   const b=all('bookings')[id];if(!access(b))return;
-  cur=id;att=null;clearPrev();$('#chat-text').value='';markRead(id);
+  cur=id;att=null;clearPrev();$('#chat-text').value='';markRead(id);beat(true);
   d.showModal();render(true);let n=0;
   timer=setInterval(()=>{if(++n%2===0&&S.db&&S.db.pull)S.db.pull();render(false)},1500)}
 d.addEventListener('close',()=>{clearInterval(timer);if(cur)markRead(cur);cur=null;att=null;dot();E.refresh&&E.refresh()});
