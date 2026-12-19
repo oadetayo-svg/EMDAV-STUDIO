@@ -787,21 +787,19 @@ document.addEventListener('input',e=>{if(e.target.closest('#pf-form'))S.touched=
 window.addEventListener('hashchange',route);
 
 
-/* ---------- shared sync (Firebase Firestore over REST) + outbox ---------- */
-const FB={projectId:'',apiKey:''};/* Fill both so every booking from any device reaches the admin dashboard. See SETUP.md */
-const fsv=v=>v==null?{nullValue:null}:typeof v==='boolean'?{booleanValue:v}:typeof v==='number'?(Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v}):Array.isArray(v)?{arrayValue:{values:v.map(fsv)}}:typeof v==='object'?{mapValue:{fields:fsf(v)}}:{stringValue:String(v)};
-function fsf(o){const f={};for(const k in o)if(o[k]!==undefined)f[k]=fsv(o[k]);return f}
-function fsd(v){if('stringValue' in v)return v.stringValue;if('integerValue' in v)return Number(v.integerValue);if('doubleValue' in v)return v.doubleValue;if('booleanValue' in v)return v.booleanValue;
-  if('arrayValue' in v)return(v.arrayValue.values||[]).map(fsd);if('mapValue' in v){const o={},f=v.mapValue.fields||{};for(const k in f)o[k]=fsd(f[k]);return o}return null}
-function firebaseDb(){
-  const base='https://firestore.googleapis.com/v1/projects/'+FB.projectId+'/databases/(default)/documents',k='key='+FB.apiKey;
-  return{doc:p=>({
-      set:async d=>{const r=await fetch(base+'/'+p+'?'+k,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:fsf(d)})});if(!r.ok)throw new Error('sync')},
-      delete:async()=>{const r=await fetch(base+'/'+p+'?'+k,{method:'DELETE'});if(!r.ok)throw new Error('sync')}}),
-    collection:c=>({onSnapshot(ok,bad){
-      const pull=async()=>{if(document.hidden)return;try{const r=await fetch(base+'/'+c+'?pageSize=300&'+k);if(!r.ok)throw 0;const j=await r.json();
-        ok({docs:(j.documents||[]).map(d=>({id:d.name.split('/').pop(),data:()=>fsd({mapValue:{fields:d.fields||{}}})})),metadata:{fromCache:false}})}catch(e){bad&&bad(e)}};
-      pull();setInterval(pull,6000);document.addEventListener('visibilitychange',pull)}})}}
+/* ---------- shared sync (Google Sheet) + outbox ---------- */
+const SHEET_URL='';/* Paste your Apps Script Web app URL (ends in /exec). See SETUP.md */
+function sheetDb(){
+  const post=async b=>{const r=await fetch(SHEET_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(b)});const j=await r.json();if(!j.ok)throw new Error('sync')};
+  const subs={};let started=false,busy=false;
+  const pull=async()=>{if(document.hidden||busy)return;busy=true;
+    try{const r=await fetch(SHEET_URL+'?t='+Date.now());const j=await r.json();
+      Object.keys(subs).forEach(c=>subs[c].ok({docs:(j[c]||[]).map(d=>({id:d.id,data:()=>d.data})),metadata:{fromCache:false}}))}
+    catch(e){Object.values(subs).forEach(s=>s.bad&&s.bad(e))}busy=false};
+  return{doc:p=>{const i=p.indexOf('/'),col=p.slice(0,i),id=p.slice(i+1);
+      return{set:async d=>{await post({op:'set',col,id,data:d});pull()},delete:async()=>{await post({op:'delete',col,id});pull()}}},
+    collection:c=>({onSnapshot(ok,bad){subs[c]={ok,bad};
+      if(!started){started=true;setInterval(pull,8000);document.addEventListener('visibilitychange',pull);setTimeout(pull,0)}}})}}
 async function flushOutbox(){
   if(!S.db)return;
   for(const c of COLS)for(const id of Object.keys(S.local[c]||{})){
@@ -811,8 +809,8 @@ window.addEventListener('online',flushOutbox);setInterval(flushOutbox,30000);
 
 /* ---------- shared data connection ---------- */
 function connect(){
-  if(FB.projectId&&FB.apiKey){
-    S.db=firebaseDb();setNet('connecting');
+  if(SHEET_URL){
+    S.db=sheetDb();setNet('connecting');
     const timer=setTimeout(()=>{if(!S.live)setNet('slow')},10000);
     COLS.forEach(col=>S.db.collection(col).onSnapshot(snap=>{
       const m={};snap.docs.forEach(d=>{m[d.id]=d.data()});
