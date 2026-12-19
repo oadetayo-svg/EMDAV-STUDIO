@@ -317,9 +317,9 @@ const STATUS=['Pending','Confirmed','Completed','Cancelled'];
 /* ---- Email codes (EmailJS). Fill these in to switch on verification emails. See SETUP.md ---- */
 const MAIL={service:'',template:'',bookingTemplate:'',key:''};
 const CODE_MIN=10;
-const COLS=['posts','bookings','profiles','likes','comments'];
+const COLS=['posts','bookings','profiles','likes','comments','messages'];
 const LS='emdav.local.v1',SS='emdav.session.v1';
-const S={session:null,remote:{posts:{},bookings:{},profiles:{},likes:{},comments:{}},local:{posts:{},bookings:{},profiles:{},likes:{},comments:{}},db:null,assets:null,live:false,
+const S={session:null,remote:{posts:{},bookings:{},profiles:{},likes:{},comments:{},messages:{}},local:{posts:{},bookings:{},profiles:{},likes:{},comments:{},messages:{}},db:null,assets:null,live:false,
   route:'home',pre:null,after:null,bkF:'All',touched:false,photoVal:undefined,postImg:'',tab:'user',prov:'Google',fails:0,lock:0,pend:null,seenBk:null,open:{},got:{}};
 
 /* ---------- storage ---------- */
@@ -542,7 +542,7 @@ function bkRow(b,admin){
   ${attendHTML(b,admin)}
   ${admin?`<p class="meta"><b>${esc(b.name)}</b> · ${esc(b.phone)} · ${esc(b.email)}</p>`:''}
   ${b.notes?`<p class="ptext meta" style="color:var(--cream)">${esc(b.notes)}</p>`:''}${loc?'<p class="note">On this device only</p>':''}
-  <div class="row">${ctrl}<a class="btn btn-sm" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(admin?'Hello '+b.name+', this is EMDAV Studio about your booking '+b.ref+' ('+b.service+').':'Hello EMDAV Studio, about my booking '+b.ref+' ('+b.service+').')}">WhatsApp</a></div></article>`}
+  <div class="row">${ctrl}${h?`<button class="btn btn-sm" data-chat="${id}">Chat</button>`:''}<a class="btn btn-sm" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(admin?'Hello '+b.name+', this is EMDAV Studio about your booking '+b.ref+' ('+b.service+').':'Hello EMDAV Studio, about my booking '+b.ref+' ('+b.service+').')}">WhatsApp</a></div></article>`}
 function myBookingsHTML(){
   if(!S.session)return '';
   const bs=list('bookings').filter(b=>b.uid===S.session.uid).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
@@ -803,7 +803,7 @@ function sheetDb(){
     try{const j=await read();
       Object.keys(subs).forEach(c=>subs[c].ok({docs:(j[c]||[]).map(d=>({id:d.id,data:()=>d.data})),metadata:{fromCache:false}}))}
     catch(e){syncErr='cannot reach the sheet: '+(e.message||'blocked or not public');Object.values(subs).forEach(s=>s.bad&&s.bad(e))}busy=false};
-  return{doc:p=>{const i=p.indexOf('/'),col=p.slice(0,i),id=p.slice(i+1);
+  return{pull,doc:p=>{const i=p.indexOf('/'),col=p.slice(0,i),id=p.slice(i+1);
       return{set:async d=>{await post({op:'set',col,id,data:d},true);pull()},delete:async()=>{await post({op:'delete',col,id});pull()}}},
     collection:c=>({onSnapshot(ok,bad){subs[c]={ok,bad};
       if(!started){started=true;setInterval(pull,8000);document.addEventListener('visibilitychange',pull);setTimeout(pull,0)}}})}}
@@ -840,7 +840,9 @@ function connect(){
 
 loadLocal();applyTheme(document.documentElement.dataset.theme==='light'?'light':'dark',false);route();connect();updInstall();
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+window.EMDAV={S,$,esc,all,list,put,toast,imgSrc,storeImage,ago,me};
 })();
 </script>
+<script src="chat.js"></script>
 
 </body></html>
