@@ -674,7 +674,7 @@ async function submitPost(e){
   const btn=e.target.querySelector('[type=submit]');btn.disabled=true;
   try{const id='p'+Date.now().toString(36)+rid(4),p=me();
     const r=await put('posts',id,{id,uid:S.session.uid,name:p.name,brand:p.brand||'',text,image:S.postImg||'',createdAt:Date.now()});
-    ta.value='';clearPostImg();toast(r==='shared'?'Posted to the feed':'Posted on this device only')}finally{btn.disabled=false}}
+    ta.value='';clearPostImg();toast(r==='shared'?'Posted to the feed':'Not shared yet'+(syncErr?' ('+syncErr+')':'')+'. It will be sent automatically when connected.')}finally{btn.disabled=false}}
 async function submitBooking(e){
   e.preventDefault();const v=id=>$('#'+id).value.trim(),err=$('#bk-err');
   const svc=v('bk-service'),name=v('bk-name'),phone=v('bk-phone'),email=v('bk-email'),date=v('bk-date'),notes=v('bk-notes');
