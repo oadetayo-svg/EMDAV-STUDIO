@@ -573,7 +573,7 @@ function bookingAlerts(){
       try{if('Notification' in window&&Notification.permission==='granted')new Notification('New EMDAV booking',{body:b.service+' · '+b.name})}catch(e){}}})}
 const openBk=()=>list('bookings').filter(b=>b.status==='Pending'&&!b.handlerUid).length
 const onData=()=>refresh();
-function setNet(k){const t={local:'Preview mode: studio data is saved on this device.',connecting:'Connecting to shared studio data…',live:'Shared studio data is connected.',slow:'Shared data is slow to respond. Showing what is on this device.'};$('#net').textContent=t[k]||''}
+function setNet(k){const t={local:'Preview mode: studio data is saved on this device.',connecting:'Connecting to shared studio data…',live:'Shared studio data is connected.',slow:'Shared data is not connected'+(syncErr?' ('+syncErr+')':'')+'. Showing what is on this device.'};$('#net').textContent=t[k]||''}
 
 /* ---------- nav + routing ---------- */
 function updateAcct(){
@@ -689,7 +689,7 @@ async function submitBooking(e){
     const msg='Hello EMDAV Studio, I would like to book: '+svc+'. Booking reference: '+ref+'. Name: '+name+'.';
     const shared=r==='shared';
     $('#bk-wrap').innerHTML=`<div class="ticket"><p class="eyebrow" style="color:#a34400">${shared?'Request sent':'Waiting to send'}</p><h2>${esc(svc)}</h2>
-      ${shared?'<p class="note">Every studio admin can see your request. Your booking page will show which admin is attending to it.</p>':'<p class="note">Saved. It has not reached the studio yet, but it will be sent automatically as soon as you are online. You can also send it on WhatsApp now.</p>'}
+      ${shared?'<p class="note">Every studio admin can see your request. Your booking page will show which admin is attending to it.</p>':'<p class="note">Saved. It has not reached the studio yet'+(syncErr?' ('+esc(syncErr)+')':'')+', but it will be sent automatically as soon as you are online. You can also send it on WhatsApp now.</p>'}
       <dl><dt>Reference</dt><dd>${esc(ref)}</dd><dt>Status</dt><dd>Pending</dd><dt>Name</dt><dd>${esc(name)}</dd>${date?'<dt>For</dt><dd>'+esc(fmtDate(date))+'</dd>':''}</dl>
       <div class="cta"><a class="btn btn-or" target="_blank" rel="noopener" href="https://wa.me/${WA[0][1]}?text=${encodeURIComponent(msg)}">Send on WhatsApp</a><a class="btn btn-dark" href="#profile">My bookings</a></div>
       <div><button class="btn-line" data-new-booking style="color:#a34400">Book another service</button></div></div>`;
@@ -789,15 +789,21 @@ window.addEventListener('hashchange',route);
 
 /* ---------- shared sync (Google Sheet) + outbox ---------- */
 const SHEET_URL='https://script.google.com/macros/s/AKfycby-7IHzPiBKP0Gzvi5y5veLqvpdgMqdg35OZwiuDhnaIZ1HLerMEPsF-NINU29k0f47Zw/exec';/* Paste your Apps Script Web app URL (ends in /exec). See SETUP.md */
+let syncErr='';
 function sheetDb(){
-  const post=async b=>{const r=await fetch(SHEET_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(b)});const j=await r.json();if(!j.ok)throw new Error('sync')};
+  /* Writes go out as a no-cors POST (Safari blocks reading Google's reply), then we read the sheet back to confirm it arrived. */
+  const read=async()=>{const r=await fetch(SHEET_URL+'?t='+Date.now());return r.json()};
+  const post=async(b,chk)=>{try{
+    await fetch(SHEET_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(b)});
+    if(chk){const j=await read();if(!(j[b.col]||[]).some(d=>d.id===b.id&&d.data&&d.data.updatedAt===b.data.updatedAt))throw new Error('the sheet did not receive it')}
+    syncErr=''}catch(e){syncErr='save failed: '+(e.message||'blocked');throw e}};
   const subs={};let started=false,busy=false;
   const pull=async()=>{if(document.hidden||busy)return;busy=true;
-    try{const r=await fetch(SHEET_URL+'?t='+Date.now());const j=await r.json();
+    try{const j=await read();
       Object.keys(subs).forEach(c=>subs[c].ok({docs:(j[c]||[]).map(d=>({id:d.id,data:()=>d.data})),metadata:{fromCache:false}}))}
-    catch(e){Object.values(subs).forEach(s=>s.bad&&s.bad(e))}busy=false};
+    catch(e){syncErr='cannot reach the sheet: '+(e.message||'blocked or not public');Object.values(subs).forEach(s=>s.bad&&s.bad(e))}busy=false};
   return{doc:p=>{const i=p.indexOf('/'),col=p.slice(0,i),id=p.slice(i+1);
-      return{set:async d=>{await post({op:'set',col,id,data:d});pull()},delete:async()=>{await post({op:'delete',col,id});pull()}}},
+      return{set:async d=>{await post({op:'set',col,id,data:d},true);pull()},delete:async()=>{await post({op:'delete',col,id});pull()}}},
     collection:c=>({onSnapshot(ok,bad){subs[c]={ok,bad};
       if(!started){started=true;setInterval(pull,8000);document.addEventListener('visibilitychange',pull);setTimeout(pull,0)}}})}}
 async function flushOutbox(){
