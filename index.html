@@ -287,6 +287,82 @@ html[data-theme=light] .act[aria-expanded=true]{color:var(--or3)}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <dialog class="inst" id="inst"><form method="dialog"><h3>Install EMDAV Studio</h3><div id="inst-body"></div><button class="btn btn-or btn-sm">Done</button></form></dialog>
 
+<script type="text/plain" id="gs-code">
+const ADMIN_EMAILS = 'sparktech.emt@gmail.com, Promised450@gmail.com'; // add more admins separated by commas
+const SHEET_ID = '1aD2-ySi7XXjj16BsbEa1-Kpr0EHwSwfEFCPvl3m199E';     // optional: id of your sheet
+const CHUNK = 40000;
+function book_() {
+  let ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss && SHEET_ID) ss = SpreadsheetApp.openById(SHEET_ID);
+  if (!ss) {
+    const p = PropertiesService.getScriptProperties(), id = p.getProperty('sid');
+    if (id) ss = SpreadsheetApp.openById(id);
+    else { ss = SpreadsheetApp.create('EMDAV Studio Data'); p.setProperty('sid', ss.getId()); }
+  }
+  return ss;
+}
+function sheet_() {
+  const ss = book_();
+  let s = ss.getSheetByName('Data');
+  if (!s) { s = ss.insertSheet('Data'); s.appendRow(['key', 'col', 'id', 'updatedAt', 'json...']); }
+  return s;
+}
+function folder_() {
+  const it = DriveApp.getFoldersByName('EMDAV Images');
+  return it.hasNext() ? it.next() : DriveApp.createFolder('EMDAV Images');
+}
+function setup() {
+  sheet_();
+  folder_();
+  Logger.log('Sheet: ' + book_().getUrl());
+  if (ADMIN_EMAILS) MailApp.sendEmail(ADMIN_EMAILS, 'EMDAV Studio test', 'Email alerts are working.');
+}
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function doGet(e) {
+  if (e && e.parameter && e.parameter.img) {
+    const it = folder_().getFilesByName(e.parameter.img);
+    return out_(it.hasNext() ? { id: it.next().getId() } : {});
+  }
+  const v = sheet_().getDataRange().getValues(), all = {};
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i]; if (!r[0]) continue;
+    try { (all[r[1]] = all[r[1]] || []).push({ id: r[2], data: JSON.parse(r.slice(4).join('')) }); } catch (e) {}
+  }
+  return out_(all);
+}
+function doPost(e) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const b = JSON.parse(e.postData.contents);
+    if (b.op === 'img') {
+      const f = folder_().createFile(Utilities.newBlob(Utilities.base64Decode(b.data), b.mime, b.name));
+      f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      return out_({ ok: 1 });
+    }
+    const s = sheet_(), key = b.col + '/' + b.id;
+    const keys = s.getRange(1, 1, Math.max(s.getLastRow(), 1), 1).getValues();
+    let row = -1; for (let i = 1; i < keys.length; i++) if (keys[i][0] === key) { row = i + 1; break; }
+    if (b.op === 'delete') { if (row > 0) s.deleteRow(row); return out_({ ok: 1 }); }
+    const json = JSON.stringify(b.data), parts = [];
+    for (let i = 0; i < json.length; i += CHUNK) parts.push(json.slice(i, i + CHUNK));
+    const r = [key, b.col, b.id, Date.now()].concat(parts);
+    if (row > 0) { s.getRange(row, 1, 1, s.getMaxColumns()).clearContent(); s.getRange(row, 1, 1, r.length).setValues([r]); }
+    else {
+      s.appendRow(r);
+      if (b.col === 'bookings' && ADMIN_EMAILS) {
+        try {
+          const d = b.data;
+          MailApp.sendEmail(ADMIN_EMAILS, 'New EMDAV booking: ' + d.service,
+            'Reference: ' + d.ref + '\nService: ' + d.service + '\nName: ' + d.name + '\nPhone: ' + d.phone +
+            '\nEmail: ' + d.email + '\nDate: ' + (d.date || 'Any') + '\nNotes: ' + (d.notes || 'None') +
+            '\n\nOpen the admin dashboard to accept it.');
+        } catch (err) {}
+      }
+    }
+    return out_({ ok: 1 });
+  } finally { lock.releaseLock(); }
+}
+</script>
 <script>
 try{document.querySelectorAll('link[rel~=icon]').forEach(function(l){l.remove()});[32,64].forEach(function(n){var l=document.createElement('link');l.rel='icon';l.type='image/png';l.sizes=n+'x'+n;l.href=n==32?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAADgklEQVR4nO2We0zTVxTH7+vXB5VHW1rkJ4hmzGjWGQWc2qGgC6ILiprFR8zcdLhEMczFwDazhxofGAm+5pOiCZJY3QTCnA98ICoLMkDJNo2GxWE3oEpbWgpY6O+e/fFTUExMNPEf0/vHzcnJOedzc3K+916sMZvQ61zktVYPAAKAAOAVABhjjHFYcMhN66nynYcYpRjjF6ewlwUAgEqhDAsO8XZ3E0IkzmXniwAYY4KxxDkhBCHEnzIoIQghiXNKCAfACAFCbY6Hl+tq/mn9zy9JlBB55wAIIZlECOGcDwAAQAKQK8refkN61pCenDRu9Dv6UC1/EtcfNij9MUCjDsrNyp4+wWx3tmfv2Jo6ecqYkbFdj3reHxf/3b4diePi06ZOL6us+H7/znWfrVqUmna57jpjrOtRT3pyyrrlK4PU6gs119xdXvPYuPQvP+/x+Xbn/CAajB9lZyKEkMZsKquscHS4UjM//en86bvN946d/QUA1uRtOl9zDQDWH9hlKT0BAD9aiwBgy+H9Obu2tXc4C0qPl146l19cOH/tSgCo/asRANK+yNAmjQeA/OJCjdmkMZsYQmjK+An3Wv5NmZhY3diQe+TgmiXLbPbWghKrx9uZnDBpe1FBbHTMJ7PnL545u6PTs9myFyFkKTnul/xyZ6bGvcc5b7xzW61QpSenMMo453usRQMtYpS5PO6jv5ZKnDvcLoNWpwsNo4QYdXpGqVqpDB0SzCi939aad9Qipx3ZsE0XEiYIQsbGb6401C7f8HVkuKHJdn/1oo/fGja8qr72gdMxAMgvLvx2xeqMeQsSxrw7JEhzuPznssoKDlB9s/7U1Up59h+6nMvW51BCT+btIxinTEp0uF36UO3mzLW2tpaSS+fKqy6I4cbcrOwo49CFX2X1zy6Wn8w5SR/MTZ5hd7Zbyk78bWt+eiQIIUEqtcCYy+NOip+4YMaHVfXXKaHe7i6nx71kVnrD7T8fuBxnqqv6/P6lafOMWv0ea5Gvr/exdDRm0yClxEbHiIaIqzd+VykU0xImX6z9rdffFzNUZIw12ZoVgjD27dF1t/5ACEVHRNrsrSqF0hQ7qsnW7PZ2Pq84IuuAEsIoVQiCLDGDVsco7fH5Wtrtvr5eRumomJGR4UZCyAgxaoQYFaEPZ5SKxghG6fBIUTQYVQolAAiMDbo/cOBXEQAEAG8A4H/RkI61OtJ7wwAAAABJRU5ErkJggg==':'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAJu0lEQVR4nO1Ye1SU1Rbf53zzzQzPARQTFIeHPARCSUkFTSuRQgu1uPYwH5WltXqvrte63Uqr2/uWeb3dMLsiNwgLXzwEszIfyCVBgUgQiZcgAwwzw8ww8z3OuX+cHEawe7uLrrNaa35r1prvO9+399m/fc7eZ+8PeSXHw28Z2NUGjBZuAq6Gm4Cr4SbgargJuBpuAq6Gm4Cr4SbgargJuBpuAq7G1SOAMQaA5QsXVWQXFL6/PUob5hgcDdDVaeoxxoSQKG1YRXYBr1AAQHlNVdqjawCAEDIqzb+Ogf8NCAAAQq4J4hUKUZIAICY0gucUhBCE0Gg0XyUChFKEUHlN1aGTxxBClkHr27u220WBw5hSOhrNil/LxP8MSinG2Gqzbc7a2t59sd9kzCnahxAio7MerhoBAMAIEYC1y+66b9ESAPi+uTG/rFjBcZIsj0btcAIIIbasFAABIIRkQiilbBwACKWUUg5jQikCoABsH7MRZigTGaZNwSlkQuyCnU1kF0T2goLjnKdz6AcASqnsFOIOG5zHLyPAcsVIlyCEKKXO487Xw6Scc4qzlE2wAwDGnEMnxpgF9Eg4pNjUI7U5MESA2RGg8bv31ttnxk/19vTqNfQfOVWRX1ZsF4WY0IjH7l4JAAWHSyvqzmxY/VBidJzeZPggN7uyvsZL7fHgsuXzp8/kFfyx05Uf5GZbbINM5+rblqXOmuuhUtU2Nby5M8tqs7LpOIwJIcGB4zJT06dPiffz8R2wmOuaGrOL9qhV6mdXrpWJfK615b1PP0EIIYQIIXERkY/8bgWltFPX/dqOv/1kt1dyvOOXsiaztesCvRynfqibeEtK2qOr2e3OAwXf1dc6nloGB2evuvNoVaWzyNGqSs3cqf7zEsvKjw5TlV9WJMuyLMsZTz08494lF3Tdw6brM/Q/tPn5AYuZUkoICb9tvldyvP+8RK/k+G35OeydLbk7HTYPEZh4SwqzXhDFrIK8J97anFdaKMsypXT/kcM3rr1HlCS7IAii2Np14ZP9nze0NBNCKKU6fZ8gijnFe0uOH5Fl2SbYKaXpjz2w4f03KaV2QbDabDsPFGzNyzYODDgMXbv5ufPtrczKbfk5D27a+NEXuYN2G6W09lzDpyX7RUkihKx79Y9eyfG+cxL8bpjW1NYiSlK/yRiZcZPD7KEt9EBG5qTxwYSQZ959dce+zwFg+57P9EbD+sx7BVEAAAXHUYwv9HQnr840DJgCNH4V2V+MCxgb6B9wz3NP7j9yGAC2bdy0cvFSQsjCWXMWzEwhhCh5/sFNG/NKCwFg+9784g8+ttntJot5wGJ+6e9borVhnT26nYUFAJB78EBC1JTr4xJCgydkF+3JTE1HCGXMT91VtFcmZEZcQkSIllL6bVVlZ4/uCjGQljyXBY3G23fN7XfyPG+3200W88ET3z7+5qYp4ZPZ08q6GsOAyUOl0hsNzR3tQWPHma2WE2eqOIwpQEXt6ZWLl2KMI7WhwYHjEELNHW15pYUcxhjjc20tM1feMWgbHLTbLwtEjkuKm7p8YXpMaDih1MvD81j1d7VNDYnRsXOmTZ8w7prOHl3GvAXMgLzSA86RPURAySt7+vU2wb7x/vV6k6G5o636bP2himObs7YCgFqpvJQWACEkyTJCCGN0SZZneY3VOQDg5+2LMUYImSwWAKAAoiRhjPVGw8icQyht6ewwmAdUSiUL7n6Tcfeh4sToWG9Pr5uSZu8q2rtoznwA6OzRfVlx3PnwHiLAKxRjNH6SLL/80ZZ+k1GSZZvdbhMEFa+0iwIhFAAI2/WUAsClfwCAoQv46cpqG/T18h6wmN/KzmKsOIxFSbp93s2ZC9ID/QP2fF2WMm16R/fFI6cqyk4e6+rVvfTh+59/WbLjxTdiwyfzPL/7UMnL657kFYqbkmafqKmOCNECwL5vDlltNufjb4hAfXNTQmSMEuOTNdUVdWccro3Whjd3tMlEBgCMsZeH5xB7heKK54ZMSE+//qvK8he2/aXm3FnnR68//vtJ44MBQOPjc+3kaADQ6ftKy49yGMuE1DU1pj26Ov+NLUFjA4+fPnXizKkbrrs+ITJmRXoGc1/uwQPMdw6FQ8Xcx3t3s5eyXnhtbmLSuIAx8ZOjDryXdeIfu7/66J9jNP4A0NTeWlF72qGi16DHGPv5+DoKSrZAHMadPbolT69j1t+3aMmtKfOmT4nPeeWdSeODBVG0CXZJlmVCBFH09PBgEXJj0ixfb+9+k3HpM480tbcihHKK9yGEQsYHr1q8jBByuvGH6oZ6VhxcYQuV11T9+ZMPN65ZFz5xUsnWHX3G/gBfP1brVjfUn26ov/nhFd/V1zJhFgNrXtwwM37qspvTZEJYYKlVKoTQF4cP/jV/FwD4+2reevIPd6UtdsxSdfb762LiAKCs/Gi0NtxTrX7u/vXLU9N5np80PjineN/zW9/pM/abrRYAKDr2tdE8oPH28VSrASCvtJBSOqx8Gmpo2Em8cvHSh++4Ozo0XK1USbJ8vr01u2jPltydzOUYYwQgj2hBHIdlTGiEv6+mvKYKADiMJwVNyN78dpQ2TMUru3p1T739SpQ27Im7VyOEVv3pWU+1+o0nNmiDJvAKhd5oePrd125MmhXoH3Df889IssS24uuPP5u5IJ1QYhOEhetXdfXqnFMQDOvIHM+0QcHenl5Wm639YiejO0zsf0LINUEcxi1dFwBArVRxHAcAoiQKoogxDp8QwnFc+8VOq80GAB4qlV0UWZvG/OKhUgMAOyJHKh/eUrJgGjbCSs4obVh8RFTd+cbG1h/Zco3180+dNQch9NW/yi/29bAGNy48sqm9ZYzGnwLt7NFxGEuyHBo0ISl+6sXenqPVlQ7NU8Imd/XqDAMmduvvq0mbPVen7/vmVAV1znEj/OuM4R0Z2834Epwj5taUeQDAYY4FBsbYZDFbbTZRkvQmA4cxAiCEzIi91svDMyJEGzFRy/oYjHHKtBmtnR1j/Pyvj0tACCl5HgASY2LHjwnEGCt5HiG0ZH7qmcaz3p6ecxOTHBW1Yx1+bgtcoaVk9QmDI+VjjEuOHxElMTZ8skORIIrd+t7uvl5BFJ1cIEuyTAhhmZdps4tCU0dbW9cFjY+vQ1yUJJnIhBBWcalVqh9+bDrf0abx9h5mzxUXhOGXdmSU0tjwSH8fX6N5wHlcFMWheh0AAM40nn1gSaZdED8rK3S4zWy1rEjPsAxad39ZghCSZRkABixm0Yn5yZrqp1fcL4gSE/yF3eZV+qzy/4P7y5yr4SbgargJuBpuAq6Gm4Cr4SbgargJuBpuAq6Gm4Cr8Zsn8G9bfokiyUz2kgAAAABJRU5ErkJggg==';document.head.appendChild(l)})}catch(e){}
 (()=>{
@@ -352,8 +428,16 @@ function toBlob(file,max,q){return new Promise((res,rej)=>{const u=URL.createObj
     c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?res(b):rej(new Error('encode')),'image/jpeg',q)};
   im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('read'))};im.src=u})}
 const blobToUrl=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)});
+/* HD pictures: the original file is saved to the studio's Google Drive and only a short link is stored */
+async function driveUpload(file){
+  const b64=(await blobToUrl(file)).split(',')[1],name='img'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  if(!b64||b64.length>30e6)throw new Error('big');
+  await fetch(SHEET_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({op:'img',name,mime:file.type||'image/jpeg',data:b64})});
+  for(let i=0;i<6;i++){const j=await(await fetch(SHEET_URL+'?img='+name+'&t='+Date.now())).json();if(j.id)return 'drive:'+j.id;await new Promise(r=>setTimeout(r,800))}
+  throw new Error('no id')}
 async function storeImage(file,kind){
   const post=kind==='post';
+  if(post&&SHEET_URL){try{return await driveUpload(file)}catch(e){}}
   if(S.assets){try{const b=await toBlob(file,post?1400:320,.84);const r=await S.assets.upload(b,{type:'image/jpeg'});return 'asset:'+r.id}catch(e){}}
   let m=post?1000:256,q=.7;
   for(let i=0;i<4;i++){const b=await toBlob(file,m,q);
@@ -361,6 +445,7 @@ async function storeImage(file,kind){
     m=Math.round(m*.8);q=Math.max(.45,q-.08)}
 }
 function imgSrc(v){if(typeof v!=='string')return '';
+  if(v.startsWith('drive:')&&/^[\w-]{10,80}$/.test(v.slice(6)))return 'https://lh3.googleusercontent.com/d/'+v.slice(6)+'=s0';
   if(v.startsWith('asset:')&&/^[a-f0-9]{32}$/.test(v.slice(6)))return '/_blob/'+v.slice(6);
   return v.startsWith('data:image/jpeg;base64,')?v:''}
 
@@ -481,6 +566,7 @@ dashboard:()=>{const p=me();return `<header class="page-head"><p class="eyebrow"
   <section class="sec"><h2>Bookings</h2>
     <div class="chips" role="group" aria-label="Filter bookings">${['All',...STATUS].map(s=>`<button class="chip-btn" data-bkf="${s}" aria-pressed="${s===S.bkF}">${s}</button>`).join('')}</div>
     <div id="admBookings" class="stack"></div></section>
+  <section class="sec"><h2>Server script</h2><p class="meta">The Google Apps Script that saves bookings, posts and pictures. After any change, copy it and paste it into script.google.com, then deploy a New version.</p><div class="row" style="margin-top:10px"><button type="button" class="btn btn-sm" data-copy-gs>Copy script</button></div></section>
   <section class="sec"><h2>My profile</h2>
   <form id="pf-form" class="glass pad form" novalidate>
     <div class="avrow"><div id="pf-av"></div><label class="btn btn-sm" for="pf-photo">Change photo</label><input class="sr" id="pf-photo" type="file" accept="image/*"></div>
@@ -759,6 +845,7 @@ async function install(){
 document.addEventListener('click',e=>{
   const c=x=>e.target.closest(x);let t;
   if((t=c('[data-after]')))S.after=t.dataset.after;
+  if((t=c('[data-copy-gs]'))){const v=($('#gs-code')||{}).textContent||'';try{navigator.clipboard.writeText(v).then(()=>toast('Script copied. Paste it into Apps Script.'),()=>toast('Could not copy. Try another browser.'))}catch(x){toast('Could not copy. Try another browser.')}return}
   if((t=c('[data-book]'))){S.pre=t.dataset.book||null;if(!S.session)S.after='book';go('book');return}
   if((t=c('[data-toggle-call]'))){const b=$('#callbox'),open=b.hidden;b.hidden=!open;t.setAttribute('aria-expanded',String(open));t.setAttribute('aria-label',open?'Hide phone numbers':'Show phone numbers');return}
   if((t=c('[data-copy]'))){const v=t.dataset.copy;try{navigator.clipboard.writeText(v).then(()=>toast('Copied '+v),()=>toast('Press and hold the number to copy it.'))}catch(x){toast('Press and hold the number to copy it.')}return}
@@ -988,7 +1075,7 @@ async function pick(f){
 async function dl(id){
   const m=all('messages')[id],v=m&&m.att&&m.att.data;if(typeof v!=='string')return;
   try{
-    if(v.startsWith('asset:')){const s=imgSrc(v);if(s)window.open(s,'_blank');return}
+    if(v.startsWith('asset:')||v.startsWith('drive:')){const s=imgSrc(v);if(s)window.open(s,'_blank');return}
     if(!/^data:[\w.+\/-]*;base64,[A-Za-z0-9+\/=]+$/.test(v))return;
     const b=await(await fetch(v)).blob(),u=URL.createObjectURL(b),a=document.createElement('a');
     a.href=u;a.download=m.att.name||'file';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
